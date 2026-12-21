@@ -73,6 +73,77 @@ const STEPS = [
   },
 ];
 
+const SCENARIOS = [
+  {
+    tag: "Guardrails",
+    title: "The agent that cannot delete your project",
+    description:
+      "An agent with read access asks to delete a production project. Synqel refuses before your code runs, says why, and logs the attempt. The owner's click goes through the same gate and succeeds.",
+    code: `// agent, role "viewer"
+await executeAction(
+  "delete_project",
+  { actor: "agent",
+    roles: ["viewer"] },
+  { projectId: "project_42" },
+);
+// → ok: false
+//   code: "policy_denied"
+//   "Agents cannot execute
+//    mutation actions without
+//    the admin role."
+// handler: never ran`,
+    href: "/docs/examples#guardrails-the-agent-that-cannot-delete-your-project",
+    accent: "action" as TagColor,
+  },
+  {
+    tag: "Self-correction",
+    title: "The agent that fixes its own mistake",
+    description:
+      "The agent sends a wrong status and a string for a number. It gets a typed error with each problem, reads the JSON Schema generated from your Zod schema, and the retry works.",
+    code: `// attempt 1
+{ status: "sent",
+  limit: "20" }
+// → ok: false
+//   code: "invalid_input"
+//   status: expected 'pending'
+//     | 'shipped' | 'delivered'
+//   limit: expected number,
+//     received string
+
+// attempt 2
+{ status: "shipped",
+  limit: 20 }
+// → ok: true`,
+    href: "/docs/examples#self-correcting-agent",
+    accent: "entity" as TagColor,
+  },
+  {
+    tag: "Testing",
+    title: "Tests that survive a redesign",
+    description:
+      "Drive the action by id and assert on the result and the event order, not on CSS selectors. Rename every class in your HTML and the test stays green.",
+    code: `const result = await registry
+  .executeAction(
+    "delete_project",
+    { actor: "agent",
+      roles: ["viewer"] },
+    { projectId: "project_42" },
+  );
+
+expect(result).toMatchObject({
+  code: "policy_denied",
+});
+expect(types(events)).toEqual([
+  "action:attempt",
+  "policy:evaluated",
+  "policy:denied",
+  "action:result",
+]);`,
+    href: "/docs/examples#tests-that-survive-a-redesign",
+    accent: "workflow" as TagColor,
+  },
+];
+
 const PRINCIPLES = [
   {
     title: "Intent over structure",
@@ -122,7 +193,7 @@ const USE_CASES = [
     title: "Admin & back-office",
     tag: "Internal tools",
     description:
-      "Bulk edits, approvals, and role-gated mutations become explicit actions with policy — agents and humans share the same rule chain.",
+      "Bulk edits, approvals, and role-gated mutations become explicit actions. Agents and humans go through the same executeAction gate: policy, input validation, then your handler.",
   },
   {
     title: "Support & ticketing",
@@ -134,13 +205,13 @@ const USE_CASES = [
     title: "Onboarding & wizards",
     tag: "Growth",
     description:
-      "Multi-step flows register as ordered workflows: the agent knows what step comes next and which fields are blocking progression.",
+      "Multi-step flows register as ordered workflows, and each step's state lives in entity metadata, so the agent can read where the user is and what comes next.",
   },
   {
     title: "Compliance & regulated flows",
     tag: "Finance · Health",
     description:
-      "High-risk steps stay behind policy gates; every attempt and outcome is emitted as a semantic event for auditors and replay.",
+      "High-risk steps stay behind policy gates; every attempt, policy decision, and outcome is emitted as a semantic event you can store for auditors.",
   },
   {
     title: "Developer dashboards",
@@ -155,11 +226,11 @@ const SPECIALIZED_APPS = [
     tag: "Testing",
     title: "AI-driven E2E & regression testing",
     description:
-      "Replace brittle CSS selectors with intent and workflow IDs. Tests assert on semantic events and policy decisions — not DOM snapshots — so they survive UI refactors without breaking.",
+      "Replace brittle CSS selectors with action IDs. Tests assert on typed results, semantic events, and policy decisions — not DOM snapshots — so they survive UI refactors.",
     bullets: [
-      "Drive flows by workflow ID, not fragile locators",
+      "Drive actions by ID, not fragile locators",
       "Assert on emitted events and policy outcomes",
-      "Replay any agent session for regression coverage",
+      "Group an agent's attempts by sessionId to review a run",
     ],
     accent: "action" as TagColor,
   },
@@ -181,7 +252,7 @@ const SPECIALIZED_APPS = [
     description:
       "Expose experiments, campaigns, and conversion steps as first-class semantic workflows. AI agents and analytics tools read the same structured surface to optimize flows, personalize experiences, and measure what matters.",
     bullets: [
-      "Campaigns and experiments as versioned entities",
+      "Campaigns and experiments as entities with metadata",
       "Conversion steps registered as ordered workflows",
       "Policy gates on high-value mutations (upgrades, checkouts)",
     ],
@@ -203,7 +274,7 @@ const BUILDABLE_PRODUCTS = [
   {
     title: "Agent-native E2E testing",
     description:
-      "Drive flows by intent and workflow ids instead of brittle selectors; assert on policy decisions and emitted events.",
+      "Drive actions by id instead of brittle selectors; assert on typed results, policy decisions, and emitted events.",
   },
   {
     title: "Audit & observability console",
@@ -213,12 +284,12 @@ const BUILDABLE_PRODUCTS = [
   {
     title: "Policy playground",
     description:
-      "Let operators or developers simulate mutations against rule chains before changes hit production traffic.",
+      "evaluatePolicy is a pure function: let operators try an actor, roles, and an action against your rule chain before a change ships.",
   },
   {
     title: "Multi-tenant AI layer",
     description:
-      "Per-workspace or per-customer registry snapshots and capabilities — agents stay scoped to the right org and data boundary.",
+      "One SemanticRegistry instance per workspace or customer, each with its own snapshot and capabilities, so agents stay inside the right data boundary.",
   },
 ];
 
@@ -699,6 +770,81 @@ export default function HomePage() {
               />
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Scenarios */}
+      <section
+        className="border-t py-14 sm:py-20 lg:py-24"
+        style={{ borderColor: "var(--color-border)" }}
+      >
+        <div className="page-gutter mx-auto max-w-6xl">
+          <div className="mx-auto max-w-2xl text-center">
+            <p
+              className="text-xs font-bold tracking-[0.2em] uppercase"
+              style={{ color: "var(--color-accent)" }}
+            >
+              See it work
+            </p>
+            <h2
+              className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl lg:text-4xl"
+              style={{ color: "var(--color-text-primary)" }}
+            >
+              Three things scraping can&apos;t do
+            </h2>
+            <p
+              className="mt-3 text-sm leading-relaxed sm:text-base"
+              style={{ color: "var(--color-text-secondary)" }}
+            >
+              Real output from the SDK. Every result and event order below is
+              checked by the test suite, so the page cannot drift from the code.
+            </p>
+          </div>
+          <Reveal className="mt-10 grid gap-5 sm:mt-14 lg:grid-cols-3">
+            {SCENARIOS.map((item) => (
+              <article
+                key={item.title}
+                className="card-lift flex min-w-0 flex-col rounded-2xl border p-5 sm:p-6"
+                style={{
+                  borderColor: "var(--color-border)",
+                  backgroundColor: "var(--color-bg-secondary)",
+                  boxShadow: "0 0 0 1px var(--card-shine) inset",
+                }}
+              >
+                <span
+                  className="self-start rounded-full px-2.5 py-1 text-[0.65rem] font-semibold tracking-wide uppercase"
+                  style={{
+                    backgroundColor: TAG_STYLE[item.accent].bg,
+                    color: TAG_STYLE[item.accent].text,
+                  }}
+                >
+                  {item.tag}
+                </span>
+                <h3
+                  className="mt-3 text-lg font-bold"
+                  style={{ color: "var(--color-text-primary)" }}
+                >
+                  {item.title}
+                </h3>
+                <p
+                  className="mt-2 text-sm leading-relaxed"
+                  style={{ color: "var(--color-text-secondary)" }}
+                >
+                  {item.description}
+                </p>
+                <div className="mt-4 min-w-0 flex-1">
+                  <CodeBlock code={item.code} language="typescript" />
+                </div>
+                <Link
+                  href={item.href}
+                  className="mt-4 text-sm font-semibold transition-opacity hover:opacity-80"
+                  style={{ color: "var(--color-accent)" }}
+                >
+                  Full example →
+                </Link>
+              </article>
+            ))}
+          </Reveal>
         </div>
       </section>
 

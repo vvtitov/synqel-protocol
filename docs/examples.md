@@ -6,10 +6,189 @@ Each example registers a semantic surface, then shows what an agent sees or does
 
 | Example | Shows |
 |---|---|
+| [Guardrails: the agent that cannot delete your project](#guardrails-the-agent-that-cannot-delete-your-project) | The default policy rule, a typed `policy_denied` result, and the audit trail of events |
+| [Self-correcting agent](#self-correcting-agent) | `inputJsonSchema` from Zod, a typed `invalid_input` result, and a successful retry |
+| [Tests that survive a redesign](#tests-that-survive-a-redesign) | A Vitest suite that asserts on events and results instead of CSS selectors |
 | [E-commerce product page](#e-commerce-product-page) | Entities, actions, capabilities, a workflow, the snapshot envelope, a React component |
 | [Multi-step form](#multi-step-form) | Step metadata on an entity and a completion workflow |
 | [Dashboard navigation](#dashboard-navigation) | A navigation action with a Zod input, a handler, and navigation driven by events |
 | [Agents, HTTP, and MCP](#agents-http-and-mcp) | Serving the snapshot over HTTP and running an MCP stdio bridge |
+
+## Guardrails: the agent that cannot delete your project
+
+An agent with read access asks to delete a production project. Synqel refuses before your code runs, tells the agent why, and leaves a record. A person with the same button succeeds through the same code path.
+
+```typescript title="Registration"
+import { registerEntity, registerAction, bindAction } from "@synqel/sdk";
+import { z } from "zod";
+
+registerEntity({
+  id: "project_42",
+  type: "project",
+  metadata: { name: "Billing API", env: "production" },
+});
+
+registerAction({
+  id: "delete_project",
+  intent: "mutation",
+  deterministic: true,
+  description: "Permanently delete a project and its data.",
+  inputSchema: z.object({ projectId: z.string() }),
+});
+
+bindAction("delete_project", async (_ctx, input) => {
+  const { projectId } = input as { projectId: string };
+  // your real deletion logic
+  return { deleted: projectId };
+});
+```
+
+```typescript title="Agent vs. person"
+import { executeAction, getSemanticRegistry } from "@synqel/sdk";
+
+// Record every event, as an audit log would
+getSemanticRegistry().bus.subscribe((event) => console.log(event.type));
+
+// An agent with the viewer role
+await executeAction("delete_project", { actor: "agent", roles: ["viewer"] }, { projectId: "project_42" });
+// → { ok: false, code: "policy_denied", message: "Agents cannot execute mutation actions without the admin role." }
+// events: action:attempt → policy:evaluated → policy:denied → action:result
+
+// The project owner, clicking the delete button
+await executeAction("delete_project", { actor: "human", roles: ["owner"] }, { projectId: "project_42" });
+// → { ok: true, data: { deleted: "project_42" } }
+// events: action:attempt → policy:evaluated → action:executed → action:result
+```
+
+The handler never ran for the agent. No one had to remember to add a check: the [default rule](./policy.md#default-rule) blocks agent mutations unless the agent holds `admin`. The `policy:denied` event carries the action and the reason, so "who tried to delete what, and why were they stopped" is one subscription away. For rules of your own (owners only, maintenance windows), see [Applying custom rules](./policy.md#applying-custom-rules).
+
+## Self-correcting agent
+
+An agent guesses the input of an action and gets it wrong. Instead of a generic error, it gets the exact problem and the schema to fix it, and the retry succeeds.
+
+```typescript title="Registration"
+import { registerAction, bindAction } from "@synqel/sdk";
+import { z } from "zod";
+
+registerAction({
+  id: "search_orders",
+  intent: "query",
+  deterministic: true,
+  description: "Find orders by status.",
+  inputSchema: z.object({
+    status: z.enum(["pending", "shipped", "delivered"]),
+    limit: z.number().int().min(1).max(50).default(10),
+  }),
+});
+
+bindAction("search_orders", async (_ctx, input) => {
+  const { status, limit } = input as { status: string; limit: number };
+  return { status, limit, orders: [] /* your query */ };
+});
+```
+
+The snapshot gives the agent the input contract as JSON Schema, derived from the Zod schema:
+
+```json title="inputJsonSchema in the snapshot"
+{
+  "type": "object",
+  "properties": {
+    "status": { "type": "string", "enum": ["pending", "shipped", "delivered"] },
+    "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+  },
+  "required": ["status"],
+  "additionalProperties": false,
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+```
+
+```text title="The agent's attempts"
+Attempt 1:  executeAction("search_orders", { actor: "agent", roles: [] }, { status: "sent", limit: "20" })
+Result:     { ok: false, code: "invalid_input", message: "[...Zod issues...]" }
+            status → Invalid enum value. Expected 'pending' | 'shipped' | 'delivered', received 'sent'
+            limit  → Expected number, received string
+
+Attempt 2:  executeAction("search_orders", { actor: "agent", roles: [] }, { status: "shipped", limit: 20 })
+Result:     { ok: true, data: { status: "shipped", limit: 20, orders: [] } }
+```
+
+The handler only ever sees valid, parsed input: Zod applies defaults and rejects anything else before your code runs. `search_orders` is a `query`, so the default rule lets agents run it without extra roles. The `message` of an `invalid_input` result is the Zod error as a JSON string; the agent can read the `path` and `message` of each issue.
+
+## Tests that survive a redesign
+
+UI tests that click `#btn-submit-2` break when someone renames a class. A Synqel test drives the action by id and checks the result and the events, so it keeps passing when the HTML changes completely.
+
+```typescript title="delete-project.test.ts"
+import { beforeEach, describe, expect, it } from "vitest";
+import { SemanticRegistry } from "@synqel/sdk";
+import type { RuntimeEvent } from "@synqel/sdk";
+import { z } from "zod";
+
+function setup() {
+  const registry = new SemanticRegistry();
+  registry.registerAction({
+    id: "delete_project",
+    intent: "mutation",
+    inputSchema: z.object({ projectId: z.string() }),
+  });
+  registry.bindAction("delete_project", async (_ctx, input) => ({
+    deleted: (input as { projectId: string }).projectId,
+  }));
+
+  const events: RuntimeEvent[] = [];
+  registry.bus.subscribe((event) => events.push(event));
+  return { registry, events };
+}
+
+describe("delete_project", () => {
+  let registry: SemanticRegistry;
+  let events: RuntimeEvent[];
+
+  beforeEach(() => {
+    ({ registry, events } = setup());
+  });
+
+  it("blocks agents without admin and never runs the handler", async () => {
+    const result = await registry.executeAction(
+      "delete_project",
+      { actor: "agent", roles: ["viewer"] },
+      { projectId: "project_42" },
+    );
+
+    expect(result).toMatchObject({ ok: false, code: "policy_denied" });
+    expect(events.map((e) => e.type)).toEqual([
+      "action:attempt",
+      "policy:evaluated",
+      "policy:denied",
+      "action:result",
+    ]);
+    expect(events.some((e) => e.type === "action:executed")).toBe(false);
+  });
+
+  it("lets the owner delete", async () => {
+    const result = await registry.executeAction(
+      "delete_project",
+      { actor: "human", roles: ["owner"] },
+      { projectId: "project_42" },
+    );
+
+    expect(result).toEqual({ ok: true, data: { deleted: "project_42" } });
+    expect(events.map((e) => e.type)).toContain("action:executed");
+  });
+
+  it("rejects malformed input before the handler", async () => {
+    const result = await registry.executeAction(
+      "delete_project",
+      { actor: "human", roles: ["owner"] },
+      { projectId: 42 },
+    );
+
+    expect(result).toMatchObject({ ok: false, code: "invalid_input" });
+  });
+});
+```
+
+Each test builds its own `SemanticRegistry`, so tests do not share state. These tests check your semantic contract and policy, not the pixels: keep a few visual or end-to-end tests for layout, and move the logic checks here.
 
 ## E-commerce product page
 

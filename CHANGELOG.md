@@ -6,6 +6,16 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ## Unreleased
 
+### `@synqel/sdk`
+
+- Fix `useSemanticRuntime` crashing with "Maximum update depth exceeded" on mount. `SemanticRegistry.getSnapshot()` returned a new object on every call, so React's `useSyncExternalStore` saw a change on every render. It now returns the same object until the registry changes (its version moves); treat the snapshot as read-only.
+- Add tests that mirror the guardrails, self-correcting agent and redesign-proof test examples in `docs/examples.md`.
+
+### Repository
+
+- Refresh `bun.lock` within existing semver ranges: `bun audit` goes from 69 advisories to 4. The remaining ones need `zod` 4 (`@synqel/sdk` peer range is `^3.25.28`), a newer `@hono/node-server` from `@modelcontextprotocol/sdk`, and a newer `esbuild` from `vitest`.
+- Website: add a "See it work" section with three runnable scenarios, and reword use cases that described features the SDK does not ship (workflow progress tracking, session replay, versioned entities).
+
 ## 0.3.0
 
 ### `@synqel/sdk` (breaking, types only)
