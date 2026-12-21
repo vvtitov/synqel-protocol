@@ -36,3 +36,42 @@ describe("snapshot envelope", () => {
     expect(body.format).toBe("synqel.snapshot.v1");
   });
 });
+
+describe("getSnapshot stability", () => {
+  it("returns the same object until the registry changes", () => {
+    const registry = new SemanticRegistry();
+    registry.registerEntity({ id: "e", type: "widget" });
+    const first = registry.getSnapshot();
+    expect(registry.getSnapshot()).toBe(first);
+
+    registry.updateEntity({ id: "e", type: "widget", metadata: { n: 1 } });
+    const second = registry.getSnapshot();
+    expect(second).not.toBe(first);
+    expect(second.entities[0]?.metadata).toEqual({ n: 1 });
+
+    registry.removeEntity("e");
+    expect(registry.getSnapshot()).not.toBe(second);
+    expect(registry.getSnapshot().entities).toHaveLength(0);
+  });
+
+  it("does not change on reads or executions", async () => {
+    const registry = new SemanticRegistry();
+    registry.registerEntity({ id: "e", type: "widget" });
+    registry.registerAction({ id: "q", intent: "query" });
+    registry.bindAction("q", () => "ok");
+    const before = registry.getSnapshot();
+    registry.getEntity("e");
+    await registry.executeAction("q", { actor: "agent", roles: [] });
+    expect(registry.getSnapshot()).toBe(before);
+  });
+
+  it("starts fresh after reset", () => {
+    const registry = new SemanticRegistry();
+    registry.registerEntity({ id: "e", type: "widget" });
+    const before = registry.getSnapshot();
+    registry.reset();
+    const after = registry.getSnapshot();
+    expect(after).not.toBe(before);
+    expect(after.entities).toHaveLength(0);
+  });
+});
