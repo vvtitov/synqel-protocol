@@ -40,8 +40,17 @@ await connectSynqelMcpStdio(getSemanticRegistry(), {
 
 | Option | Default | Effect |
 |--------|---------|--------|
-| `defaultPolicyContext` | `{ actor: "agent", roles: [] }` | Policy context used when `synqel_execute_action` omits `policyContext` |
+| `defaultPolicyContext` | `{ actor: "agent", roles: [] }` | The identity every `synqel_execute_action` call runs with |
+| `allowCallerPolicyContext` | `false` | Accept a `policyContext` argument that replaces `defaultPolicyContext` for one call. Only for trusted clients; see [Identity](#identity) |
 | `exposeHandlerErrors` | `false` | Return a throwing handler's own message to the agent instead of a generic one |
+
+### Identity
+
+The host that starts the server decides who the agent is, through `defaultPolicyContext`. The agent cannot change it: by default `synqel_execute_action` does not accept a `policyContext` argument, and one sent anyway is ignored.
+
+`allowCallerPolicyContext: true` lets each call carry its own `policyContext`. Whoever writes the tool arguments then picks the identity, so an agent could send `{ "actor": "human", "roles": ["admin"] }` and pass every policy rule. Turn it on only when the MCP client is your own trusted code that sets `policyContext` from its own authentication, and the model cannot write that argument.
+
+Before 0.4.0 the argument was always accepted. If you relied on it, set `allowCallerPolicyContext: true` and make sure only trusted code reaches the server.
 
 ### Errors
 

@@ -6,6 +6,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ## Unreleased
 
+## 0.4.0
+
+### `@synqel/mcp` (breaking, security)
+
+- `synqel_execute_action` no longer accepts a `policyContext` argument by default. Before, the caller chose the identity policy was evaluated against, so an agent could send `{ "actor": "human" }` or `"roles": ["admin"]` and run any action, including mutations the default rule is meant to block. Every call now runs with `defaultPolicyContext`, which only the host sets. A `policyContext` sent anyway is ignored, and the tool's input schema no longer lists it.
+- Add the `allowCallerPolicyContext` option (default `false`) for trusted clients that set `policyContext` from their own authentication. **Migration:** if you relied on passing `policyContext`, set `allowCallerPolicyContext: true`, and only if the model cannot write tool arguments directly.
+- Depend on `@synqel/sdk` `^0.4.0`.
+
 ### `@synqel/sdk`
 
 - Fix `useSemanticRuntime` crashing with "Maximum update depth exceeded" on mount. `SemanticRegistry.getSnapshot()` returned a new object on every call, so React's `useSyncExternalStore` saw a change on every render. It now returns the same object until the registry changes (its version moves); treat the snapshot as read-only.
