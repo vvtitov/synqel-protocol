@@ -67,6 +67,7 @@ export class SemanticRegistry {
   private capabilities: CapabilityProfile = {};
   private workflows = new Map<string, WorkflowDefinition>();
   private version = 0;
+  private cachedSnapshot: { version: number; snapshot: RegistrySnapshot } | null = null;
 
   private actionHandlers = new Map<string, SemanticActionHandler>();
   private actionInputZod = new Map<string, z.ZodTypeAny>();
@@ -279,13 +280,23 @@ export class SemanticRegistry {
     return this.workflows.get(id);
   }
 
+  /**
+   * Returns the current snapshot. The same object is returned until the registry
+   * changes (its version moves), so React's `useSyncExternalStore` sees a stable
+   * value between changes. Treat the result as read-only.
+   */
   getSnapshot(): RegistrySnapshot {
-    return {
+    if (this.cachedSnapshot && this.cachedSnapshot.version === this.version) {
+      return this.cachedSnapshot.snapshot;
+    }
+    const snapshot: RegistrySnapshot = {
       entities: Array.from(this.entities.values()),
       actions: Array.from(this.actions.values()),
       capabilities: { ...this.capabilities },
       workflows: Array.from(this.workflows.values()),
     };
+    this.cachedSnapshot = { version: this.version, snapshot };
+    return snapshot;
   }
 
   getVersion(): number {
@@ -298,6 +309,7 @@ export class SemanticRegistry {
     this.capabilities = {};
     this.workflows.clear();
     this.version = 0;
+    this.cachedSnapshot = null;
     this.actionHandlers.clear();
     this.actionInputZod.clear();
   }

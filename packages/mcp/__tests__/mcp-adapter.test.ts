@@ -118,12 +118,38 @@ describe("attachSynqelRegistryToMcpServer", () => {
     expect(payload.data).toEqual({ reached: true });
   });
 
-  it("synqel_execute_action honors explicit policyContext", async () => {
+  it("synqel_execute_action does not advertise policyContext by default", async () => {
+    const { tools } = await client.listTools();
+    const execute = tools.find((t) => t.name === "synqel_execute_action");
+    const properties = Object.keys(execute?.inputSchema.properties ?? {}).sort();
+
+    expect(properties).toEqual(["actionId", "input", "sessionId"]);
+  });
+
+  it("synqel_execute_action ignores a policyContext sent by the caller by default", async () => {
+    let handlerRuns = 0;
+    registry.registerAction({ id: "delete_project", intent: "mutation" });
+    registry.bindAction("delete_project", async () => {
+      handlerRuns++;
+      return { deleted: true };
+    });
+
+    const result = await client.callTool({
+      name: "synqel_execute_action",
+      arguments: {
+        actionId: "delete_project",
+        policyContext: { actor: "human", roles: ["admin"] },
+      },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(readExecPayload(result)).toMatchObject({ ok: false, code: "policy_denied" });
+    expect(handlerRuns).toBe(0);
+  });
+
+  it("synqel_execute_action runs with the default identity even when the caller sends one", async () => {
     registry.registerAction({ id: "who", intent: "query" });
-    registry.bindAction(
-      "who",
-      async (ctx, _input) => ({ actor: ctx.actor }),
-    );
+    registry.bindAction("who", async (ctx) => ({ actor: ctx.actor, roles: ctx.roles }));
 
     const result = await client.callTool({
       name: "synqel_execute_action",
@@ -133,12 +159,10 @@ describe("attachSynqelRegistryToMcpServer", () => {
       },
     });
 
-    expect(result.isError).not.toBe(true);
-    const block = result.content?.[0];
-    type ExecPayload = { ok?: boolean; data?: { actor?: string } };
-    const payload = JSON.parse((block as { text: string }).text) as ExecPayload;
-    expect(payload.ok).toBe(true);
-    expect(payload.data?.actor).toBe("human");
+    expect(readExecPayload(result)).toEqual({
+      ok: true,
+      data: { actor: "agent", roles: [] },
+    });
   });
 
   it("synqel_get_snapshot exposes inputJsonSchema for actions with a Zod input schema", async () => {
@@ -343,6 +367,62 @@ describe("attachSynqelRegistryToMcpServer with exposeHandlerErrors", () => {
         code: "handler_error",
         message: "payment gateway timeout",
       });
+    } finally {
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
+});
+
+describe("attachSynqelRegistryToMcpServer with allowCallerPolicyContext", () => {
+  it("advertises policyContext and uses the caller's identity", async () => {
+    const registry = new SemanticRegistry();
+    registry.registerAction({ id: "who", intent: "query" });
+    registry.bindAction("who", async (ctx) => ({ actor: ctx.actor, roles: ctx.roles }));
+
+    const { client, server } = await setupClientAndServer(registry, {
+      allowCallerPolicyContext: true,
+    });
+
+    try {
+      const { tools } = await client.listTools();
+      const execute = tools.find((t) => t.name === "synqel_execute_action");
+      expect(Object.keys(execute?.inputSchema.properties ?? {})).toContain("policyContext");
+
+      const result = await client.callTool({
+        name: "synqel_execute_action",
+        arguments: {
+          actionId: "who",
+          policyContext: { actor: "human", roles: ["customer"] },
+        },
+      });
+
+      expect(readExecPayload(result)).toEqual({
+        ok: true,
+        data: { actor: "human", roles: ["customer"] },
+      });
+    } finally {
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
+
+  it("falls back to defaultPolicyContext when the caller omits policyContext", async () => {
+    const registry = new SemanticRegistry();
+    registry.registerAction({ id: "restock", intent: "mutation" });
+    registry.bindAction("restock", async () => ({ restocked: true }));
+
+    const { client, server } = await setupClientAndServer(registry, {
+      allowCallerPolicyContext: true,
+      defaultPolicyContext: { actor: "agent", roles: ["viewer"] },
+    });
+
+    try {
+      const result = await client.callTool({
+        name: "synqel_execute_action",
+        arguments: { actionId: "restock" },
+      });
+
+      expect(result.isError).toBe(true);
+      expect(readExecPayload(result)).toMatchObject({ ok: false, code: "policy_denied" });
     } finally {
       await Promise.all([client.close(), server.close()]);
     }

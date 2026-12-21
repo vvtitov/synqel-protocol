@@ -379,7 +379,7 @@ bun add @synqel/mcp @synqel/sdk zod
 | Tool | Purpose |
 |------|--------|
 | `synqel_get_snapshot` | Returns the `synqel.snapshot.v1` envelope as JSON text |
-| `synqel_execute_action` | Takes `actionId`, optional `input` (an object), optional `policyContext`, and optional `sessionId`; runs policy, optional Zod validation, and the bound handler |
+| `synqel_execute_action` | Takes `actionId`, optional `input` (an object), and optional `sessionId`; runs policy, optional Zod validation, and the bound handler. Also takes `policyContext` when `allowCallerPolicyContext` is `true` |
 
 ```typescript title="mcp-server.ts"
 import { getSemanticRegistry, registerAction, bindAction } from "@synqel/sdk";
@@ -397,8 +397,15 @@ await connectSynqelMcpStdio(getSemanticRegistry(), {
 
 | Option | Default | Effect |
 |--------|---------|--------|
-| `defaultPolicyContext` | `{ actor: "agent", roles: [] }` | Policy context used when `synqel_execute_action` omits `policyContext` |
+| `defaultPolicyContext` | `{ actor: "agent", roles: [] }` | The identity every `synqel_execute_action` call runs with |
+| `allowCallerPolicyContext` | `false` | Accept a `policyContext` argument that replaces `defaultPolicyContext` for one call. Only for trusted clients; see [Identity](#mcp-identity) |
 | `exposeHandlerErrors` | `false` | Return a throwing handler's own message to the agent instead of a generic one |
+
+### MCP identity
+
+The host that starts the server decides who the agent is, through `defaultPolicyContext`. The agent cannot change it: by default `synqel_execute_action` does not accept a `policyContext` argument, and one sent anyway is ignored.
+
+`allowCallerPolicyContext: true` lets each call carry its own `policyContext`. Whoever writes the tool arguments then picks the identity, so an agent could send `{ "actor": "human", "roles": ["admin"] }` and pass every policy rule. Turn it on only when the MCP client is your own trusted code that sets `policyContext` from its own authentication, and the model cannot write that argument.
 
 When an action fails, `synqel_execute_action` returns an MCP tool error (`isError: true`) whose text is the Synqel result as JSON, including its `code`:
 

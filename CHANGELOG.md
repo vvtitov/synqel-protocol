@@ -6,6 +6,24 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ## Unreleased
 
+## 0.4.0
+
+### `@synqel/mcp` (breaking, security)
+
+- `synqel_execute_action` no longer accepts a `policyContext` argument by default. Before, the caller chose the identity policy was evaluated against, so an agent could send `{ "actor": "human" }` or `"roles": ["admin"]` and run any action, including mutations the default rule is meant to block. Every call now runs with `defaultPolicyContext`, which only the host sets. A `policyContext` sent anyway is ignored, and the tool's input schema no longer lists it.
+- Add the `allowCallerPolicyContext` option (default `false`) for trusted clients that set `policyContext` from their own authentication. **Migration:** if you relied on passing `policyContext`, set `allowCallerPolicyContext: true`, and only if the model cannot write tool arguments directly.
+- Depend on `@synqel/sdk` `^0.4.0`.
+
+### `@synqel/sdk`
+
+- Fix `useSemanticRuntime` crashing with "Maximum update depth exceeded" on mount. `SemanticRegistry.getSnapshot()` returned a new object on every call, so React's `useSyncExternalStore` saw a change on every render. It now returns the same object until the registry changes (its version moves); treat the snapshot as read-only.
+- Add tests that mirror the guardrails, self-correcting agent and redesign-proof test examples in `docs/examples.md`.
+
+### Repository
+
+- Refresh `bun.lock` within existing semver ranges: `bun audit` goes from 69 advisories to 4. The remaining ones need `zod` 4 (`@synqel/sdk` peer range is `^3.25.28`), a newer `@hono/node-server` from `@modelcontextprotocol/sdk`, and a newer `esbuild` from `vitest`.
+- Website: add a "See it work" section with three runnable scenarios, and reword use cases that described features the SDK does not ship (workflow progress tracking, session replay, versioned entities).
+
 ## 0.3.0
 
 ### `@synqel/sdk` (breaking, types only)
