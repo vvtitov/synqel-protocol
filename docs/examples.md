@@ -533,4 +533,4 @@ An agent calls `synqel_execute_action` with `{ "actionId": "submit_checkout", "i
 }
 ```
 
-Without the `admin` role in `defaultPolicyContext` (or in the call's own `policyContext`), the same call returns an MCP tool error (`isError: true`) with `"code": "policy_denied"`. See [MCP adapter (@synqel/mcp)](./sdk.md#mcp-adapter-synqelmcp) for the options and error handling.
+The agent cannot raise its own roles: its identity comes from `defaultPolicyContext`, which only the host sets (see [MCP identity](./sdk.md#mcp-identity)). Without the `admin` role there, the same call returns an MCP tool error (`isError: true`) with `"code": "policy_denied"`. See [MCP adapter (@synqel/mcp)](./sdk.md#mcp-adapter-synqelmcp) for the options and error handling.
