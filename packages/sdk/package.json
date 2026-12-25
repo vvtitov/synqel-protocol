@@ -25,9 +25,9 @@
     }
   },
   "devDependencies": {
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.0",
-    "@types/react": "^19.3.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "@types/react": "^19.3.4",
     "zod": "^3.25.28",
     "react": "^19.3.1"
   },
